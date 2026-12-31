@@ -91,7 +91,7 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
     (value) =>
       !isLegacyExtension(value) &&
       !/examples\/extensions\/plan-mode\/index\.ts$/.test(value) &&
-      !/\/pi\/extensions\/renderer\.ts$/.test(value),
+      !/\/pi(?:-config)?\/extensions\/renderer\.ts$/.test(value),
   );
   const themes = (current.themes || []).filter(
     (value) =>
@@ -104,8 +104,9 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
     ...current,
     ...defaults,
     packages: [...oldPackages, ...packages],
-    extensions: [...new Set([...extensions, renderer, plan])],
-    themes: [...new Set([...themes, theme])],
+    // A sandbox can keep its own pins and link to the shared renderer and theme.
+    extensions: [...new Set([...extensions, fs.realpathSync(renderer), plan])],
+    themes: [...new Set([...themes, fs.realpathSync(theme)])],
   };
   fs.mkdirSync(profileDir, { recursive: true });
   writeIfChanged(settingsFile, JSON.stringify(next, null, 2) + "\n");

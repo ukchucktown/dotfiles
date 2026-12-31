@@ -113,6 +113,24 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
   assert.equal(fs.readFileSync(file, "utf8"), contents);
   assert.equal(fs.statSync(file).mtimeMs, mtime);
 });
+test("separate sandbox pins keep one shared renderer and theme", (t) => {
+  const f = fixture(t);
+  const local = path.join(f.piRoot, "sandbox", "pi");
+  fs.mkdirSync(local, { recursive: true });
+  fs.copyFileSync(path.join(configDir, "settings.json.example"), path.join(local, "settings.json.example"));
+  for (const name of ["extensions", "themes"]) {
+    fs.symlinkSync(path.join(configDir, name), path.join(local, name), "dir");
+  }
+  fs.writeFileSync(path.join(f.profileDir, "settings.json"), JSON.stringify({
+    extensions: ["/opt/pi-config/extensions/renderer.ts"],
+    themes: ["/opt/pi-config/themes/terminal-ansi.json"],
+  }));
+  const shared = applyProfile({ ...f, configDir: local });
+  assert.deepEqual(shared, applyProfile(f));
+  assert.deepEqual(shared.themes, [fs.realpathSync(path.join(configDir, "themes/terminal-ansi.json"))]);
+  assert.equal(shared.extensions.filter((file) => file.endsWith("/renderer.ts")).length, 1);
+});
+
 test("invalid existing settings cause no deletion or replacement", (t) => {
   const f = fixture(t),
     file = path.join(f.profileDir, "settings.json"),
