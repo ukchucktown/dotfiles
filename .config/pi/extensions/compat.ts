@@ -1,5 +1,6 @@
 import {
   AssistantMessageComponent,
+  UserMessageComponent,
   ToolExecutionComponent,
   CustomEditor,
   InteractiveMode,
@@ -14,7 +15,13 @@ import {
   SelectList,
   SettingsList,
 } from "@earendil-works/pi-tui";
-import { PickerLayout, pickerRows, selectedRow, promptRow } from "./menus.ts";
+import {
+  PickerLayout,
+  pickerRows,
+  promptBackground,
+  promptRow,
+  selectedRow,
+} from "./menus.ts";
 import { ANCHOR, Heading, Guide, messageKey, thinkingRuns } from "./ui.ts";
 
 // Pi has no public hooks for these exact layout and scrolling behaviors.
@@ -77,6 +84,21 @@ export function installCompatibility(state: any): () => void {
   }
   try {
     patch(
+      UserMessageComponent.prototype,
+      "render",
+      (original) =>
+        function (this: UserMessageComponent, width: number) {
+          const lines: string[] = original.call(this, width);
+          const ui = state.ui;
+          if (!ui || ui.theme.name !== "system") return lines;
+          const nativeFill = ui.theme.getBgAnsi("userMessageBg");
+          const fill = promptBackground(ui);
+          if (fill === nativeFill) return lines;
+          // Replace the outer fill on each line. Keep the native Markdown and shell markers.
+          return lines.map((line) => line.replace(nativeFill, fill));
+        },
+    );
+    patch(
       InteractiveMode.prototype,
       "showSelector",
       (original) =>
@@ -88,7 +110,7 @@ export function installCompatibility(state: any): () => void {
               ...created,
               component: new PickerLayout(
                 created.component,
-                () => state.ui.theme,
+                () => state.ui,
               ),
             };
           });
@@ -102,7 +124,7 @@ export function installCompatibility(state: any): () => void {
         function (this: any, width: number) {
           const native = original.call(this, width);
           if (!state.ui) return native;
-          const layout = pickerRows(native, width, state.ui.theme);
+          const layout = pickerRows(native, width, state.ui);
           extensionLayouts.set(this, {
             map: layout.map,
             height: native.length,
@@ -164,7 +186,7 @@ export function installCompatibility(state: any): () => void {
             !this.submenuComponent && this.searchEnabled && this.searchInput
               ? 0
               : -1;
-          const layout = pickerRows(native, width, state.ui.theme, search);
+          const layout = pickerRows(native, width, state.ui, search);
           settingsLayouts.set(this, { map: layout.map, height: native.length });
           return layout.rows;
         },
@@ -247,8 +269,11 @@ export function installCompatibility(state: any): () => void {
             this.autocompleteState = autocomplete;
             this.paddingX = nativePadding;
           }
-          const activeTheme = state.ui?.theme;
-          if (!activeTheme) return prompt;
+          const ui = state.ui;
+          if (!ui) return prompt;
+          const activeTheme = ui.theme;
+          const fill = promptBackground(ui);
+          const terminalAnsi = activeTheme.name === "terminal-ansi";
           const promptHeight = this.renderedVisibleLineCount + 2;
           const actualPadding = Math.min(
             editorPadding.get(this)!,
@@ -259,14 +284,18 @@ export function installCompatibility(state: any): () => void {
             if (index === 0 || index === promptHeight - 1) {
               // Preserve native hidden-line counters for long multiline input.
               const counter = line.match(/[↑↓] \d+ more/)?.[0] ?? "";
-              return promptRow(counter, width, activeTheme);
+              if (!terminalAnsi) return promptRow(counter, width, fill);
+              const rule = (counter ? counter + " " : "").padEnd(width, "─");
+              return promptRow(activeTheme.fg("border", rule), width, fill);
             }
-            if (actualPadding >= 2 && index === 1)
+            if (actualPadding >= 2 && index === 1) {
+              const marker = terminalAnsi
+                ? activeTheme.bold(activeTheme.fg("text", "❯ "))
+                : activeTheme.fg("accent", "› ");
               line =
-                " ".repeat(actualPadding - 2) +
-                activeTheme.fg("accent", "› ") +
-                line.slice(actualPadding);
-            return promptRow(line, width, activeTheme);
+                " ".repeat(actualPadding - 2) + marker + line.slice(actualPadding);
+            }
+            return promptRow(line, width, fill);
           });
           if (!slashMenu) return prompt;
           const commandName = !this.getText().trimStart().includes(" ");

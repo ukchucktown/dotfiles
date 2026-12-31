@@ -67,7 +67,7 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
       throw new Error(`Pi ${key} must be an array`);
   }
   const renderer = path.join(configDir, "extensions/renderer.ts");
-  const theme = path.join(configDir, "themes/agent-sandbox.json");
+  const theme = path.join(configDir, "themes/terminal-ansi.json");
   const plan = path.join(piRoot, "examples/extensions/plan-mode/index.ts");
   for (const file of [renderer, theme, plan])
     if (!fs.existsSync(file))
@@ -94,7 +94,10 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
       !/\/pi\/extensions\/renderer\.ts$/.test(value),
   );
   const themes = (current.themes || []).filter(
-    (value) => !/\/pi\/themes\/agent-sandbox\.json$/.test(value),
+    (value) =>
+      !/\/pi(?:-config)?\/themes\/(?:agent-sandbox|terminal-ansi)\.json$/.test(
+        value,
+      ),
   );
   const { packages: ignored, ...defaults } = template;
   const next = {

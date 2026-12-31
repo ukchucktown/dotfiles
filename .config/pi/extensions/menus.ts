@@ -1,11 +1,20 @@
+import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import {
+  backgroundAnsi,
   Container,
+  mixColors,
+  rgbColor,
   CURSOR_MARKER,
   stripTerminalSequences,
   truncateToWidth,
   visibleWidth,
   sliceByColumn,
 } from "@earendil-works/pi-tui";
+
+type MenuUI = Pick<ExtensionUIContext, "theme" | "getTheme">;
+const DEFAULT_BACKGROUND = "\x1b[49m";
+const BLACK = rgbColor(0, 0, 0);
+const WHITE = rgbColor(255, 255, 255);
 
 export function fillRow(line: string, width: number): string {
   let clipped = truncateToWidth(line, width, "");
@@ -32,11 +41,27 @@ export function selectedRow(line: string, width: number, theme: any): string {
     ),
   );
 }
-export function promptRow(line: string, width: number, theme: any): string {
-  return theme.bg(
-    "userMessageBg",
-    fillRow(line.replace(/^(\s*)>(?=\s)/, "$1›"), width),
+export function promptBackground({ theme, getTheme }: MenuUI): string {
+  const fill = theme.getBgAnsi("userMessageBg");
+  if (theme.name !== "system" || fill === DEFAULT_BACKGROUND) return fill;
+
+  // Pi resolves an empty background token to the terminal's reported color.
+  const defaults = getTheme("terminal-ansi");
+  if (defaults?.getBgAnsi("toolPendingBg") !== DEFAULT_BACKGROUND)
+    return DEFAULT_BACKGROUND;
+  const light = theme.appearance === "light";
+  const shade = mixColors(
+    defaults.colors.toolPendingBg,
+    light ? BLACK : WHITE,
+    light ? 0.04 : 0.12,
+    "srgb",
   );
+  return backgroundAnsi(shade, theme.getColorMode());
+}
+
+export function promptRow(line: string, width: number, fill: string): string {
+  const row = fillRow(line.replace(/^(\s*)>(?=\s)/, "$1›"), width);
+  return fill + row + DEFAULT_BACKGROUND;
 }
 
 // Transform only presentation. Each output row maps back to the native row so
@@ -44,9 +69,10 @@ export function promptRow(line: string, width: number, theme: any): string {
 export function pickerRows(
   native: string[],
   width: number,
-  theme: any,
+  ui: MenuUI,
   searchRow = -1,
 ) {
+  const { theme } = ui;
   const markerLine = native.find((line) =>
     /^\s*[→›❯]\s/.test(stripTerminalSequences(line)),
   );
@@ -74,10 +100,11 @@ export function pickerRows(
     map.pop();
   }
   if (searchRow >= 0) {
+    const fill = promptBackground(ui);
     rows.push(
-      promptRow("", width, theme),
-      promptRow(" ".repeat(inputPadding) + native[searchRow], width, theme),
-      promptRow("", width, theme),
+      promptRow("", width, fill),
+      promptRow(" ".repeat(inputPadding) + native[searchRow], width, fill),
+      promptRow("", width, fill),
     );
     map.push(undefined, searchRow, undefined);
   }
@@ -115,7 +142,7 @@ export class PickerLayout extends Container {
   private inputPadding = 0;
   constructor(
     private native: any,
-    private theme: () => any,
+    private ui: () => MenuUI,
   ) {
     super();
     this.addChild(native);
@@ -139,7 +166,7 @@ export class PickerLayout extends Container {
         }
       }
     }
-    const layout = pickerRows(native, width, this.theme(), searchRow);
+    const layout = pickerRows(native, width, this.ui(), searchRow);
     this.map = layout.map;
     this.searchRow = searchRow;
     this.inputPadding = layout.inputPadding;

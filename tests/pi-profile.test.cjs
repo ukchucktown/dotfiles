@@ -37,7 +37,12 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
     lastChangelogVersion: "fixture",
     packages: ["npm:other-package@3.0.0", "npm:pi-web-access@0.1.0"],
     extensions: ["/fixture/extra.ts"],
-    themes: ["/fixture/other.json"],
+    theme: "system",
+    themes: [
+      "/fixture/other.json",
+      "/old/pi/themes/agent-sandbox.json",
+      "/opt/pi-config/themes/agent-sandbox.json",
+    ],
   };
   fs.writeFileSync(file, JSON.stringify(old));
   fs.writeFileSync(path.join(f.profileDir, "auth.json"), "private-fixture");
@@ -65,6 +70,27 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
   assert.ok(first.packages.includes(old.packages[0]));
   assert.ok(first.extensions.includes("/fixture/extra.ts"));
   assert.ok(first.themes.includes("/fixture/other.json"));
+  assert.equal(first.theme, "terminal-ansi");
+  const themePath = path.join(configDir, "themes", first.theme + ".json");
+  assert.deepEqual(first.themes, ["/fixture/other.json", themePath]);
+  const theme = JSON.parse(fs.readFileSync(themePath, "utf8"));
+  assert.equal(theme.name, first.theme);
+  for (const [token, value] of Object.entries(theme.colors)) {
+    const color = theme.vars[value] ?? value;
+    assert.ok(
+      color === "" || (Number.isInteger(color) && color >= 0 && color < 16),
+      `${token} must use a terminal default or an ANSI palette index`,
+    );
+  }
+  for (const token of [
+    "text",
+    "userMessageBg",
+    "customMessageBg",
+    "toolPendingBg",
+    "toolSuccessBg",
+    "toolErrorBg",
+  ])
+    assert.equal(theme.colors[token], "", token);
   assert.equal(
     fs.readFileSync(path.join(f.profileDir, "auth.json"), "utf8"),
     "private-fixture",
