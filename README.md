@@ -464,6 +464,18 @@ cp "$HOME/.config/agent-sandbox/compose.mounts.yaml.example" \
   "$HOME/.config/agent-sandbox/compose.mounts.yaml"
 ```
 
+Moshi needs a temporary directory for its visuals skill. Before the first
+start, create the empty mount point in the shared collection.
+
+```sh
+mkdir -p "$HOME/.agents/skills/moshi-visuals"
+```
+
+For an existing installation, copy the `tmpfs` entries from the example into
+`services.sandbox` in the local mount file. Docker uses `AGENT_UID` and
+`AGENT_GID` from the environment file. The container writes to memory and
+the host collection stays read-only.
+
 Router forwarding is only needed for the away configuration: TCP for SSH and
 the locally configured UDP range for Mosh. Docker Desktop is the only host
 requirement for the pinned container toolchain.

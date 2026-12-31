@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+// Pi detects terminal styles at import time. Exercise them even in headless checks.
+delete process.env.NO_COLOR;
+process.env.FORCE_COLOR = "1";
 const packageRoot = process.env.PI_PACKAGE_ROOT;
 assert.ok(packageRoot, "PI_PACKAGE_ROOT is required");
 const load = (relative) =>
@@ -326,11 +329,12 @@ try {
     Date.now = realNow;
   }
   let thought = new AssistantMessageComponent(message);
-  assert.match(
-    thought.render(100).join("\n"),
-    /\x1b\[3m/,
-    "Thought heading and body use italic styling",
-  );
+  const thoughtRows = thought.render(100);
+  for (const label of ["Thought for 2s", message.content[0].thinking]) {
+    const row = thoughtRows.find((line) => plain([line]).includes(label));
+    assert.ok(row, `Missing thought text: ${label}`);
+    assert.match(row, /\x1b\[3m/, `Expected italics for ${label}`);
+  }
   assert.match(
     plain(thought.render(100)),
     /⌄ Thought for 2s[\s\S]*│.*Check the native runtime context/,
@@ -802,7 +806,7 @@ try {
     getError: () => undefined,
     refresh: async () => ({ errors: new Map(), aborted: false }),
   };
-  const models = showPicker(
+  const openModels = () => showPicker(
     (done) =>
       new ModelSelectorComponent(
         mode.ui,
@@ -816,6 +820,22 @@ try {
         done,
       ),
   );
+  const cancelledModels = openModels();
+  assertPicker(cancelledModels.layout, "alpha");
+  cancelledModels.native.handleInput("\x1b");
+  assert.equal(pickedModel, undefined, "Escape does not select a model");
+  assert.equal(mode.editorContainer.children[0], commandEditor);
+  const models = openModels();
+  // The first layout pass can precede focus, when the input has no cursor marker.
+  models.native.focused = false;
+  const unfocused = models.layout.render(100);
+  assert.match(
+    plain([unfocused.at(-2)]),
+    /^\s*› /,
+    "Search stays below the choices before focus",
+  );
+  assert.ok(!unfocused.some((line) => line.includes(CURSOR_MARKER)));
+  models.native.focused = true;
   assertPicker(models.layout, "alpha");
   models.native.handleInput("beta");
   assertPicker(models.layout, "beta");

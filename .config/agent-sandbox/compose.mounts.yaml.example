@@ -74,6 +74,10 @@
             "create_host_path": false
           }
         }
+      ],
+      "tmpfs": [
+        "/home/agent/.codex/skills/moshi-visuals:rw,noexec,nosuid,nodev,uid=${AGENT_UID},gid=${AGENT_GID},mode=0700,size=1m",
+        "/home/agent/.claude/skills/moshi-visuals:rw,noexec,nosuid,nodev,uid=${AGENT_UID},gid=${AGENT_GID},mode=0700,size=1m"
       ]
     }
   }

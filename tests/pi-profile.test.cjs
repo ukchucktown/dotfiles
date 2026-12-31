@@ -209,7 +209,7 @@ function sandboxFixture(t, environment) {
   return { mounts, envFile, originalMounts, target, log, invoke };
 }
 
-test("sandbox setup adds a Pi pin to an environment copied from the tracked template", (t) => {
+test("sandbox setup preserves the tracked template when it already pins the target Pi version", (t) => {
   const template = fs.readFileSync(
     path.resolve(__dirname, "../.config/agent-sandbox/agent-sandbox.env.example"),
     "utf8",
@@ -219,7 +219,7 @@ test("sandbox setup adds a Pi pin to an environment copied from the tracked temp
   assert.equal(result.status, 0, result.stderr);
   const updated = fs.readFileSync(f.envFile, "utf8");
   assert.ok(updated.includes(`PI_CLI_VERSION=${f.target}\n`));
-  assert.equal(updated.replace(/^PI_CLI_VERSION=.*\n/m, ""), template);
+  assert.equal(updated, template);
   const service = JSON.parse(fs.readFileSync(f.mounts, "utf8")).services.sandbox;
   assert.deepEqual(service.ports, ["49222:22"]);
   assert.equal(service.volumes.filter((v) => v.target === "/opt/pi-config").length, 1);
