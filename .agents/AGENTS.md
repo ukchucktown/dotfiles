@@ -64,9 +64,9 @@ with native Git under
 
 ## Reporting style — chat replies to me
 
-**Scope.** This section governs what you say to me in conversation. It does not govern prose you write into a file for someone else to read — issues, PRs, commit messages, specs, docs, runbooks. Those follow First Read through the `first-read` skill. Where the two disagree, First Read wins for the file and this section wins for the chat. The two rules marked **[both]** below apply in either place.
+**Scope.** This section governs what you say to me in conversation. It does not govern prose you write into a file for someone else to read — issues, PRs, commit messages, specs, docs, runbooks. Write those plainly, in full sentences, for their own readers; run the `first-read` skill on one when I ask. The two rules marked **[both]** below apply in either place.
 
-Be concise. Cut preamble, hedging, restatements of my question, announcements of what you're about to say, and closing summaries of what you just said. Telegraphic phrasing and dropped articles are fine *here* — First Read forbids both in a deliverable, and that is not a contradiction, it is the scope split.
+Be concise. Cut preamble, hedging, restatements of my question, announcements of what you're about to say, and closing summaries of what you just said. Telegraphic phrasing and dropped articles are fine *here*, not in a deliverable.
 
 Concision means cutting redundancy, never cutting meaning. Specifically:
 
@@ -83,7 +83,7 @@ When the material is dense and you're unsure, add the clause. I'd rather read on
 
 ## Artifacts and deliverables
 
-Applies to any file you write for someone else to read. First Read governs how that prose reads. This section governs whether it is true. The two are independent: a document can pass every First Read rule and still be wrong, because well-formed and false looks exactly like well-formed and correct.
+Applies to any file you write for someone else to read. The scope rule above governs how that prose reads. This section governs whether it is true. The two are independent: a document can read well and still be wrong, because well-formed and false looks exactly like well-formed and correct.
 
 - **Every number, path, and line reference is copied or computed, never recalled.** It comes from tool output in this session, or from a command you just ran. Do not type a figure from memory, from your own earlier prose, or from a summary you wrote upstream in the same conversation.
 - **Derived numbers are where the errors live.** Totals, row counts, "N units", "about half", percentages, anything summarizing a list. Measured values you copied once are usually fine. Re-derive every aggregate with a tool right before you deliver, and make the parts reconcile against the total.
