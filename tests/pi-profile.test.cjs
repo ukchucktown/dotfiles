@@ -160,6 +160,16 @@ test("sandbox bootstrap disables only Pi hooks and refreshes the shared setup on
   assert.ok(!first.includes("/etc/agent-shell/pi-renderer.ts"));
   assert.equal(spawnSync("node", [script, file]).status, 0);
   assert.equal(fs.readFileSync(file, "utf8"), first);
+
+  // A sandbox-only update overrides the pins in the image. A later shared
+  // Pi build must discard that override, while ordinary starts must keep it.
+  const isolated = first.replace("--config-dir /opt/pi-config", "--config-dir /opt/sandbox/pi");
+  const runtime = file + ".runtime";
+  fs.writeFileSync(file, isolated);
+  assert.equal(spawnSync("node", [script, file, runtime]).status, 0);
+  assert.equal(fs.readFileSync(runtime, "utf8"), isolated);
+  assert.equal(spawnSync("node", [script, file]).status, 0);
+  assert.equal(fs.readFileSync(file, "utf8"), first);
 });
 test("a concurrent setup/update cannot acquire the same deployment lock", () => {
   const { acquireLock } = require("../.config/pi/manage.cjs");
