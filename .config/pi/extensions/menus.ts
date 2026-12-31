@@ -84,6 +84,30 @@ export function pickerRows(
   return { rows, map, inputPadding };
 }
 
+function searchOffset(picker: any, input: any): number | undefined {
+  const layout = picker.childLines;
+  let offset = 0;
+  if (layout) {
+    const index = layout.children?.indexOf(input) ?? -1;
+    if (index < 0) return undefined;
+    for (let i = 0; i < index; i++) {
+      // New layouts can nest containers. Older layouts store flat row arrays.
+      const entry = layout.entries?.[i];
+      const height =
+        entry?.childLines?.height ??
+        entry?.lines?.length ??
+        layout.parts?.[i]?.length;
+      if (height === undefined) return undefined;
+      offset += height;
+    }
+    return offset;
+  }
+  for (const child of picker.mouseLayout?.children ?? []) {
+    if (child.component === input) return offset;
+    offset += child.height;
+  }
+}
+
 export class PickerLayout extends Container {
   private map: Array<number | undefined> = [];
   private nativeHeight = 0;
@@ -97,29 +121,23 @@ export class PickerLayout extends Container {
     this.addChild(native);
   }
   render(width: number): string[] {
-    const native = this.native.render(width);
+    let native = this.native.render(width);
     this.nativeHeight = native.length;
-    // Focused native search fields emit the hardware cursor marker. Prefer the
-    // direct searchInput's layout when present, including before focus is set.
+    // The cursor can be absent before focus or when the input is very narrow.
+    const input = this.native.searchInput;
     let searchRow = native.findIndex((line: string) =>
       line.includes(CURSOR_MARKER),
     );
-    if (this.native.searchInput && this.native.mouseLayout) {
-      let offset = 0;
-      for (const child of this.native.mouseLayout.children) {
-        if (child.component === this.native.searchInput) {
-          searchRow = offset;
-          break;
+    if (input && searchRow < 0) {
+      const offset = searchOffset(this.native, input);
+      if (offset !== undefined && offset < native.length) {
+        searchRow = offset;
+        if (input.focused) {
+          // Pi caches rendered rows. Insert the marker only in our own copy.
+          native = native.slice();
+          native[searchRow] = CURSOR_MARKER + native[searchRow];
         }
-        offset += child.height;
       }
-    }
-    if (
-      searchRow >= 0 &&
-      this.native.searchInput?.focused &&
-      !native[searchRow].includes(CURSOR_MARKER)
-    ) {
-      native[searchRow] = CURSOR_MARKER + native[searchRow];
     }
     const layout = pickerRows(native, width, this.theme(), searchRow);
     this.map = layout.map;
