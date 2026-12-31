@@ -58,10 +58,11 @@ const settings = JSON.parse(
   fs.readFileSync(path.join(profile, "settings.json"), "utf8"),
 );
 const themePath = settings.themes.find((p) =>
-  p.endsWith("/themes/agent-sandbox.json"),
+  p.endsWith("/themes/terminal-ansi.json"),
 );
 assert.ok(themePath);
-assert.equal(themeApi.loadThemeFromPath(themePath).name, "agent-sandbox");
+assert.equal(settings.theme, "terminal-ansi");
+assert.equal(themeApi.loadThemeFromPath(themePath).name, "terminal-ansi");
 console.log(
   "PASS: shared renderer, theme resources, plan mode, web access, and subagents load without hooks.",
 );

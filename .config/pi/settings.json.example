@@ -1,5 +1,5 @@
 {
-  "theme": "agent-sandbox",
+  "theme": "terminal-ansi",
   "defaultProvider": "github-copilot",
   "defaultModel": "gpt-5.4",
   "packages": [

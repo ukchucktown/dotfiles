@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -17,6 +17,7 @@ const {
   initTheme,
   ToolExecutionComponent,
   AssistantMessageComponent,
+  UserMessageComponent,
   CustomEditor,
   InteractiveMode,
   OAuthSelectorComponent,
@@ -29,6 +30,8 @@ const {
 const require = createRequire(path.join(packageRoot, "package.json"));
 const {
   visibleWidth,
+  backgroundAnsi,
+  rgbColor,
   TuiAltScreen,
   Container,
   Text,
@@ -41,8 +44,16 @@ const {
 const { KeybindingsManager } = await load("dist/core/keybindings.js");
 const keybindings = new KeybindingsManager();
 setKeybindings(keybindings);
-const { getEditorTheme, loadThemeFromPath, setThemeInstance } = await load(
-  "dist/modes/interactive/theme/theme.js",
+const {
+  getEditorTheme,
+  getThemeByName,
+  loadThemeFromPath,
+  setRegisteredThemes,
+  setThemeInstance,
+  theme: activeTheme,
+} = await load("dist/modes/interactive/theme/theme.js");
+const { InteractiveThemeController } = await load(
+  "dist/modes/interactive/theme/theme-controller.js",
 );
 const { WorkingStatusIndicator } = await load(
   "dist/modes/interactive/components/status-indicator.js",
@@ -71,10 +82,11 @@ const source =
   path.resolve(import.meta.dirname, "../extensions/renderer.ts");
 initTheme("dark", false);
 const sharedTheme = loadThemeFromPath(
-  path.resolve(path.dirname(source), "../themes/agent-sandbox.json"),
+  path.resolve(path.dirname(source), "../themes/terminal-ansi.json"),
   "truecolor",
 );
 setThemeInstance(sharedTheme);
+const originalUserMessageRender = UserMessageComponent.prototype.render;
 const originalAssistant = AssistantMessageComponent.prototype.updateContent;
 const originalShell = ToolExecutionComponent.prototype.getRenderShell;
 const agentDir = mkdtempSync("/tmp/pi-renderer-check-");
@@ -191,7 +203,10 @@ try {
   );
   const ui = {
     ...session.extensionRunner.createContext().ui,
-    theme: sharedTheme,
+    get theme() {
+      return activeTheme;
+    },
+    getTheme: getThemeByName,
     setFooter: (factory) => {
       footerFactory = factory;
     },
@@ -508,7 +523,7 @@ try {
   const promptText = commandsPlain[promptBorder + 1];
   assert.equal(
     selectedCommand.indexOf("›"),
-    promptText.indexOf("›"),
+    promptText.indexOf("❯"),
     "Slash menu and prompt markers share a column",
   );
   assert.equal(
@@ -540,7 +555,7 @@ try {
   commandEditor.handleInput("\t");
   assert.equal(commandEditor.getText(), "/model ");
   assert.equal(commandEditor.isShowingAutocomplete(), false);
-  assert.equal(plain([commandEditor.render(100)[0]]).trim(), "");
+  assert.match(plain([commandEditor.render(100)[0]]), /^─+$/);
   await openCommands();
   commandEditor.render(100);
   assert.equal(
@@ -581,8 +596,15 @@ try {
   assert.equal(commandEditor.isShowingAutocomplete(), false);
   assert.equal(commandEditor.getText(), "/");
   await openCommands();
+  let terminalInput;
   const menuTerminal = new Proxy(
-    { columns: 100, rows: 20 },
+    {
+      columns: 100,
+      rows: 20,
+      start(onInput) {
+        terminalInput = onInput;
+      },
+    },
     {
       get(target, key) {
         return key in target ? target[key] : () => {};
@@ -590,10 +612,86 @@ try {
     },
   );
   const menuTui = new TuiAltScreen(menuTerminal);
+  const submittedPrompt = new UserMessageComponent(
+    "**Submitted prompt**\n\nSecond paragraph.",
+  );
+  menuTui.addChild(submittedPrompt);
   menuTui.addChild(commandEditor);
   menuTui.setFocus(commandEditor);
+  setRegisteredThemes([sharedTheme]);
+  const { theme: themeSetting } = JSON.parse(
+    readFileSync(new URL("../settings.json.example", import.meta.url), "utf8"),
+  );
+  assert.equal(themeSetting, sharedTheme.name);
+  const themeController = new InteractiveThemeController(menuTui, {
+    getSettingsManager: () => ({ getThemeSetting: () => themeSetting }),
+    showError: (message) => assert.fail(message),
+    onChanged() {},
+  });
+  const reportTerminalColors = async (foreground, background, expected) => {
+    terminalInput(`\x1b]10;${foreground}\x07`);
+    terminalInput(`\x1b]11;${background}\x07`);
+    terminalInput("\x1b[?1;2c");
+    await themeController.waitForTerminalColors();
+    const rows = commandEditor.render(100);
+    const prompt = rows.find((line) => line.includes(CURSOR_MARKER));
+    const fill = backgroundAnsi(rgbColor(...expected), ui.theme.getColorMode());
+    assert.equal(
+      prompt.match(/^\x1b\[[0-9;]+m/)?.[0],
+      fill,
+      "The prompt shades the terminal background",
+    );
+    assert.ok(
+      rows[1].startsWith(ui.theme.getBgAnsi("selectedBg")),
+      "The menu selection uses the active theme",
+    );
+    const submittedRows = submittedPrompt.render(100);
+    assert.match(plain(submittedRows), /Submitted prompt[\s\S]+Second paragraph/);
+    assert.match(submittedRows.join("\n"), /\x1b\[1m/, "Preserve Markdown bold");
+    assert.ok(
+      submittedRows.every((line) => line.includes(fill)),
+      "Every submitted prompt row uses the editor's background shade",
+    );
+    return fill;
+  };
   menuTui.start();
   try {
+    // A single Rex session can receive a different palette from each client.
+    // Its output must leave color resolution to the client at display time.
+    for (const background of ["#1e1e1e", "#0a120c"]) {
+      themeController.applyFromSettings();
+      terminalInput(`\x1b]11;${background}\x07`);
+      terminalInput("\x1b[?1;2c");
+      await themeController.waitForTerminalColors();
+      assert.equal(ui.theme.name, themeSetting);
+      const rows = commandEditor.render(100);
+      const prompt = rows.find((line) => line.includes(CURSOR_MARKER));
+      assert.ok(prompt.startsWith("\x1b[49m"));
+      const inputIndex = rows.indexOf(prompt);
+      assert.match(plain([rows[inputIndex - 1]]), /^─+$/);
+      assert.match(plain([prompt]), /^❯ \//);
+      assert.match(plain([rows[inputIndex + 1]]), /^─+$/);
+      for (const edge of [rows[inputIndex - 1], rows[inputIndex + 1]])
+        assert.match(edge, /\x1b\[38;5;8m─/);
+      assert.ok(prompt.includes(ui.theme.bold(ui.theme.fg("text", "❯ "))));
+      assert.match(rows[1], /\x1b\[48;5;4m/);
+      const rendered = [...rows, ...submittedPrompt.render(100)].join("\n");
+      assert.doesNotMatch(rendered, /\x1b\[(?:38|48);2;/);
+    }
+    // Preserve the optional system theme's shading for single-client terminals.
+    themeController.setThemeSetting("system");
+    const darkFill = await reportTerminalColors("#ffffff", "#1e1e1e", [57, 57, 57]);
+    terminalInput("\x1b[?997;1n");
+    const newDarkFill = await reportTerminalColors("#eeeeee", "#353d38", [77, 84, 80]);
+    assert.notEqual(
+      newDarkFill,
+      darkFill,
+      "The prompt follows dark palette changes",
+    );
+    terminalInput("\x1b[?997;2n");
+    const lightFill = await reportTerminalColors("#282418", "#e6dac4", [221, 209, 188]);
+    assert.notEqual(lightFill, newDarkFill, "The prompt follows light mode");
+    assert.equal(commandEditor.getText(), "/", "A palette change keeps the draft");
     menuTui.renderNow();
     const screen = menuTui.getScreenLines().map((line) => plain([line]));
     const selectedRow = screen.findIndex((line) =>
@@ -614,7 +712,9 @@ try {
     );
     assert.equal(commandEditor.isShowingAutocomplete(), false);
   } finally {
+    themeController.dispose();
     menuTui.stop();
+    setThemeInstance(sharedTheme);
   }
   for (const width of [1, 2, 12, 40, 100]) {
     await openCommands();
@@ -629,6 +729,24 @@ try {
       "Narrow prompt retains hardware cursor",
     );
   }
+  commandEditor.cancelAutocomplete();
+  for (const text of ["", "0123456789abcdef", "wrap 界 and more words\nnext line"]) {
+    commandEditor.setText(text);
+    const rows = commandEditor.render(20);
+    assert.ok(rows.every((line) => visibleWidth(line) === 20));
+    assert.match(plain([rows[0]]), /^─+$/);
+    assert.match(plain([rows.at(-1)]), /^─+$/);
+    assert.match(plain([rows[1]]), /^❯ /);
+    assert.doesNotMatch(plain(rows), /[│╭╮╰╯]/);
+    assert.equal(rows.filter((line) => line.includes(CURSOR_MARKER)).length, 1);
+    assert.equal(commandEditor.getText(), text);
+  }
+  commandEditor.setText("sample");
+  commandEditor.render(100);
+  commandEditor.handleMouse({ ...mouse(1), x: 4 });
+  assert.deepEqual(commandEditor.getCursor(), { line: 0, col: 2 });
+  commandEditor.setText("row\n".repeat(20));
+  assert.match(plain([commandEditor.render(40)[0]]), /^↑ \d+ more ─+$/);
   commandEditor.paddingX = 4;
   await openCommands();
   const paddedRows = commandEditor.render(100);
@@ -638,7 +756,7 @@ try {
   ]);
   assert.equal(
     paddedMenu.indexOf("›"),
-    paddedPrompt.indexOf("›"),
+    paddedPrompt.indexOf("❯"),
     "Alignment follows configured prompt padding",
   );
   assert.equal(
@@ -720,11 +838,11 @@ try {
     assert.equal(rows.filter((line) => line.includes(CURSOR_MARKER)).length, 1);
     assert.ok(
       rows[item].startsWith(sharedTheme.getBgAnsi("selectedBg")),
-      "Selected row uses shared theme selection background",
+      "Selected row uses the active theme selection background",
     );
     assert.ok(
       rows[input].startsWith(sharedTheme.getBgAnsi("userMessageBg")),
-      "Search uses shared theme prompt surface",
+      "Search uses the active theme prompt background",
     );
     assert.equal(
       plain([rows[item]]).indexOf("›"),
@@ -963,7 +1081,7 @@ try {
   });
   await openCommands("@");
   commands = commandEditor.render(100);
-  assert.equal(plain([commands[0]]).trim(), "");
+  assert.match(plain([commands[0]]), /^─+$/);
   assert.ok(
     commands.findIndex((line) => line.includes("file.txt")) >
       commands.findIndex((line) => line.includes(CURSOR_MARKER)),
@@ -1087,6 +1205,10 @@ try {
     AssistantMessageComponent.prototype.updateContent,
     originalAssistant,
   );
+  assert.equal(
+    UserMessageComponent.prototype.render,
+    originalUserMessageRender,
+  );
   assert.equal(ToolExecutionComponent.prototype.getRenderShell, originalShell);
   assert.equal(InteractiveMode.prototype.showSelector, originalShowSelector);
   assert.equal(SelectList.prototype.renderItem, originalSelectItem);
@@ -1159,7 +1281,7 @@ try {
     nativeTui.stop();
   }
   console.log(
-    "PASS: native shell context, complete results, command preview, themed autocomplete and native pickers, clicks, keyboard expansion, error visibility, measured thoughts, anchored expansion, one-line working and idle footer, reload, and cleanup",
+    "PASS: native shell context, complete results, command preview, prompt and transcript palette changes, themed autocomplete and native pickers, clicks, keyboard expansion, error visibility, measured thoughts, anchored expansion, one-line working and idle footer, reload, and cleanup",
   );
 } finally {
   session.dispose();

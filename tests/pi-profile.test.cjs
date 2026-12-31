@@ -37,7 +37,12 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
     lastChangelogVersion: "fixture",
     packages: ["npm:other-package@3.0.0", "npm:pi-web-access@0.1.0"],
     extensions: ["/fixture/extra.ts"],
-    themes: ["/fixture/other.json"],
+    theme: "system",
+    themes: [
+      "/fixture/other.json",
+      "/old/pi/themes/agent-sandbox.json",
+      "/opt/pi-config/themes/agent-sandbox.json",
+    ],
   };
   fs.writeFileSync(file, JSON.stringify(old));
   fs.writeFileSync(path.join(f.profileDir, "auth.json"), "private-fixture");
@@ -65,6 +70,27 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
   assert.ok(first.packages.includes(old.packages[0]));
   assert.ok(first.extensions.includes("/fixture/extra.ts"));
   assert.ok(first.themes.includes("/fixture/other.json"));
+  assert.equal(first.theme, "terminal-ansi");
+  const themePath = path.join(configDir, "themes", first.theme + ".json");
+  assert.deepEqual(first.themes, ["/fixture/other.json", themePath]);
+  const theme = JSON.parse(fs.readFileSync(themePath, "utf8"));
+  assert.equal(theme.name, first.theme);
+  for (const [token, value] of Object.entries(theme.colors)) {
+    const color = theme.vars[value] ?? value;
+    assert.ok(
+      color === "" || (Number.isInteger(color) && color >= 0 && color < 16),
+      `${token} must use a terminal default or an ANSI palette index`,
+    );
+  }
+  for (const token of [
+    "text",
+    "userMessageBg",
+    "customMessageBg",
+    "toolPendingBg",
+    "toolSuccessBg",
+    "toolErrorBg",
+  ])
+    assert.equal(theme.colors[token], "", token);
   assert.equal(
     fs.readFileSync(path.join(f.profileDir, "auth.json"), "utf8"),
     "private-fixture",
@@ -87,6 +113,24 @@ test("shared setup is idempotent and preserves credentials, history, and unrelat
   assert.equal(fs.readFileSync(file, "utf8"), contents);
   assert.equal(fs.statSync(file).mtimeMs, mtime);
 });
+test("separate sandbox pins keep one shared renderer and theme", (t) => {
+  const f = fixture(t);
+  const local = path.join(f.piRoot, "sandbox", "pi");
+  fs.mkdirSync(local, { recursive: true });
+  fs.copyFileSync(path.join(configDir, "settings.json.example"), path.join(local, "settings.json.example"));
+  for (const name of ["extensions", "themes"]) {
+    fs.symlinkSync(path.join(configDir, name), path.join(local, name), "dir");
+  }
+  fs.writeFileSync(path.join(f.profileDir, "settings.json"), JSON.stringify({
+    extensions: ["/opt/pi-config/extensions/renderer.ts"],
+    themes: ["/opt/pi-config/themes/terminal-ansi.json"],
+  }));
+  const shared = applyProfile({ ...f, configDir: local });
+  assert.deepEqual(shared, applyProfile(f));
+  assert.deepEqual(shared.themes, [fs.realpathSync(path.join(configDir, "themes/terminal-ansi.json"))]);
+  assert.equal(shared.extensions.filter((file) => file.endsWith("/renderer.ts")).length, 1);
+});
+
 test("invalid existing settings cause no deletion or replacement", (t) => {
   const f = fixture(t),
     file = path.join(f.profileDir, "settings.json"),
@@ -114,6 +158,16 @@ test("sandbox bootstrap disables only Pi hooks and refreshes the shared setup on
   assert.ok(first.includes("--target codex --target claude"));
   assert.ok(!first.includes("--target pi"));
   assert.ok(!first.includes("/etc/agent-shell/pi-renderer.ts"));
+  assert.equal(spawnSync("node", [script, file]).status, 0);
+  assert.equal(fs.readFileSync(file, "utf8"), first);
+
+  // A sandbox-only update overrides the pins in the image. A later shared
+  // Pi build must discard that override, while ordinary starts must keep it.
+  const isolated = first.replace("--config-dir /opt/pi-config", "--config-dir /opt/sandbox/pi");
+  const runtime = file + ".runtime";
+  fs.writeFileSync(file, isolated);
+  assert.equal(spawnSync("node", [script, file, runtime]).status, 0);
+  assert.equal(fs.readFileSync(runtime, "utf8"), isolated);
   assert.equal(spawnSync("node", [script, file]).status, 0);
   assert.equal(fs.readFileSync(file, "utf8"), first);
 });

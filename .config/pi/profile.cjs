@@ -67,7 +67,7 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
       throw new Error(`Pi ${key} must be an array`);
   }
   const renderer = path.join(configDir, "extensions/renderer.ts");
-  const theme = path.join(configDir, "themes/agent-sandbox.json");
+  const theme = path.join(configDir, "themes/terminal-ansi.json");
   const plan = path.join(piRoot, "examples/extensions/plan-mode/index.ts");
   for (const file of [renderer, theme, plan])
     if (!fs.existsSync(file))
@@ -91,18 +91,22 @@ function applyProfile({ configDir, profileDir, piRoot, packageRoot }) {
     (value) =>
       !isLegacyExtension(value) &&
       !/examples\/extensions\/plan-mode\/index\.ts$/.test(value) &&
-      !/\/pi\/extensions\/renderer\.ts$/.test(value),
+      !/\/pi(?:-config)?\/extensions\/renderer\.ts$/.test(value),
   );
   const themes = (current.themes || []).filter(
-    (value) => !/\/pi\/themes\/agent-sandbox\.json$/.test(value),
+    (value) =>
+      !/\/pi(?:-config)?\/themes\/(?:agent-sandbox|terminal-ansi)\.json$/.test(
+        value,
+      ),
   );
   const { packages: ignored, ...defaults } = template;
   const next = {
     ...current,
     ...defaults,
     packages: [...oldPackages, ...packages],
-    extensions: [...new Set([...extensions, renderer, plan])],
-    themes: [...new Set([...themes, theme])],
+    // A sandbox can keep its own pins and link to the shared renderer and theme.
+    extensions: [...new Set([...extensions, fs.realpathSync(renderer), plan])],
+    themes: [...new Set([...themes, fs.realpathSync(theme)])],
   };
   fs.mkdirSync(profileDir, { recursive: true });
   writeIfChanged(settingsFile, JSON.stringify(next, null, 2) + "\n");

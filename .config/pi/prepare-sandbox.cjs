@@ -20,6 +20,14 @@ if (!source.includes("/opt/pi-config/manage.cjs")) {
     );
   source = source.replace(anchor, anchor + "\n\n" + apply);
 }
+// The shared image build edits the entrypoint in place. At startup the
+// read-only mount writes a separate runtime copy and keeps the image pins.
+if (!process.argv[3]) {
+  source = source.replace(
+    "/opt/pi-config/manage.cjs profile --config-dir /opt/sandbox/pi ",
+    "/opt/pi-config/manage.cjs profile --config-dir /opt/pi-config ",
+  );
+}
 const output = process.argv[3] || file;
 fs.writeFileSync(output, source, { mode: 0o755 });
 fs.chmodSync(output, 0o755);
